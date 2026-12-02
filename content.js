@@ -14,7 +14,80 @@
   const MAX_REMOTE = 80;
   const MIN_SIDE = 60;
 
+  // 面板底部提示的快捷键：扩展里由 manifest 的 commands 注册，油猴里只能靠页面内监听
+  const HOTKEY_LABEL = HAS_EXT ? 'Ctrl+Shift+Q' : 'Alt+Shift+Q';
+  // 空结果提示：截屏识别是扩展专属能力，油猴版换一种引导
+  const NO_RESULT_HINT = HAS_EXT
+    ? '未发现二维码。若是跨域图片或跨域 iframe，请用「截屏识别」再试一次。'
+    : '未发现二维码。可 Alt+点击图片单独识别，或用菜单「点选扫描」指定图片。';
+
   const KIND_LABEL = { baidu: '网盘', link: '链接', text: '文本' };
+
+  /* 油猴环境下的跨域取图通道（扩展环境下为 null） */
+  const GM_XHR = (function () {
+    try {
+      if (typeof GM_xmlhttpRequest === 'function') return GM_xmlhttpRequest;
+      if (typeof GM !== 'undefined' && GM && typeof GM.xmlHttpRequest === 'function') {
+        return function (o) {
+          return GM.xmlHttpRequest(o);
+        };
+      }
+    } catch (e) {
+      /* 没有就是没有 */
+    }
+    return null;
+  })();
+
+  function blobToDataURL(blob) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result));
+      fr.onerror = () => reject(new Error('READ_FAILED'));
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  function gmFetchOne(url) {
+    return new Promise((resolve) => {
+      const fail = (error) => resolve({ url, error });
+      try {
+        GM_XHR({
+          method: 'GET',
+          url,
+          responseType: 'blob',
+          timeout: 15000,
+          onload: (res) => {
+            if (res.status && (res.status < 200 || res.status >= 300)) return fail('HTTP ' + res.status);
+            const blob = res.response;
+            if (!blob) return fail('EMPTY');
+            if (blob.type && !/^image\//i.test(blob.type)) return fail('NOT_IMAGE');
+            blobToDataURL(blob)
+              .then((dataURL) => resolve({ url, dataURL }))
+              .catch((e) => fail(String((e && e.message) || e)));
+          },
+          onerror: () => fail('NETWORK'),
+          ontimeout: () => fail('TIMEOUT')
+        });
+      } catch (e) {
+        fail(String((e && e.message) || e));
+      }
+    });
+  }
+
+  async function gmFetchBatch(urls) {
+    const list = (urls || []).filter(Boolean).slice(0, MAX_REMOTE);
+    if (!list.length) return [];
+    const out = new Array(list.length);
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(6, list.length) }, async () => {
+      while (cursor < list.length) {
+        const i = cursor++;
+        out[i] = await gmFetchOne(list[i]);
+      }
+    });
+    await Promise.all(workers);
+    return out.filter(Boolean);
+  }
 
   /* ============================ 页面取数 ============================ */
 
@@ -80,17 +153,26 @@
   }
 
   function fetchViaBackground(urls) {
-    return new Promise((resolve) => {
-      if (!HAS_EXT || !urls.length) return resolve([]);
-      try {
-        chrome.runtime.sendMessage({ type: 'WBQR_FETCH_BATCH', urls }, (res) => {
-          void (chrome.runtime && chrome.runtime.lastError);
-          resolve((res && res.items) || []);
-        });
-      } catch (e) {
-        resolve([]);
-      }
-    });
+    if (!urls || !urls.length) return Promise.resolve([]);
+
+    // 扩展：走后台上报（有 host 权限，不受 CORS 限制）
+    if (HAS_EXT) {
+      return new Promise((resolve) => {
+        try {
+          chrome.runtime.sendMessage({ type: 'WBQR_FETCH_BATCH', urls }, (res) => {
+            void (chrome.runtime && chrome.runtime.lastError);
+            resolve((res && res.items) || []);
+          });
+        } catch (e) {
+          resolve([]);
+        }
+      });
+    }
+
+    // 篡改猴：走 GM_xmlhttpRequest（同样绕过 CORS）
+    if (GM_XHR) return gmFetchBatch(urls);
+
+    return Promise.resolve([]);
   }
 
   async function decodeDirect(item) {
@@ -179,7 +261,7 @@
     let text = null;
     if (/^data:image\//i.test(url)) {
       text = await QRCore.decodeDataURL(url);
-    } else if (HAS_EXT) {
+    } else {
       const items = await fetchViaBackground([url]);
       if (items[0] && items[0].dataURL) text = await QRCore.decodeDataURL(items[0].dataURL);
     }
@@ -321,7 +403,7 @@
     <div class="ft">
       <button class="btn primary" data-act="rescan">重新扫描</button>
       <button class="btn" data-act="copyall">复制全部</button>
-      <span class="kbd">Ctrl+Shift+Q</span>
+      <span class="kbd">${HOTKEY_LABEL}</span>
     </div>
     <div class="toast" data-el="toast" hidden></div>
   </div>
@@ -482,7 +564,7 @@
     if (!state.results.length) {
       hint.hidden = false;
       hint.className = 'hint warn';
-      hint.textContent = '未发现二维码。若是跨域图片或跨域 iframe，请用「截屏识别」再试一次。';
+      hint.textContent = NO_RESULT_HINT;
       list.textContent = '';
       return;
     }

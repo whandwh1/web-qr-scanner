@@ -1,0 +1,14 @@
+{
+  "name": "web-qr-scanner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "网页二维码扫描器：Chrome MV3 扩展 + 自包含篡改猴脚本",
+  "scripts": {
+    "build": "node tools/build-userscript.mjs",
+    "test": "node test/boot.test.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.0"
+  }
+}

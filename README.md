@@ -13,7 +13,36 @@
 | 结果面板 | 页内浮窗可拖动，复制 / 打开 / 复制全部，Esc 关闭 |
 | 快捷键 | `Ctrl+Shift+Q`（mac: `⌘+Shift+Q`）直接唤起扫描 |
 
-## 安装（Chrome / Edge）
+## 安装
+
+### 方式一：篡改猴（Tampermonkey / Violentmonkey）
+
+单文件脚本 `web-qr-scanner.user.js` 已把解码库、扫描逻辑、面板 UI 全部内联，不需要解压目录，Chrome / Edge / Firefox 通用。
+
+**从地址安装（可自动更新）**
+
+1. 先装 [Tampermonkey](https://www.tampermonkey.net/)
+2. 打开这个地址：
+   `https://raw.githubusercontent.com/whandwh1/web-qr-scanner/main/web-qr-scanner.user.js`
+3. 篡改猴弹出安装页，点 **安装**
+
+> 国内访问 raw 有时不通，可换成 jsDelivr 镜像：
+> `https://cdn.jsdelivr.net/gh/whandwh1/web-qr-scanner@main/web-qr-scanner.user.js`
+
+装好后每次发版会自动检查更新（`@updateURL` 指向同一地址）。
+
+**或手动导入**：篡改猴管理面板 → 实用工具 → 从文件导入 → 选 `web-qr-scanner.user.js`。
+
+用法：
+
+| 操作 | 效果 |
+| --- | --- |
+| 点右下角**悬浮球** | 扫描整页（可拖动位置，菜单里能隐藏） |
+| `Alt+Shift+Q` | 扫描整页 |
+| `Alt` + 点击某张图片 | 只识别这一张 |
+| 篡改猴菜单 | 扫描本页 / 点选扫描单张图片 / 显示·隐藏悬浮球 |
+
+### 方式二：Chrome / Edge 扩展
 
 1. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），右上角开启 **开发者模式**
 2. 点击 **加载已解压的扩展程序**，选择本目录 `web-qr-scanner`
@@ -21,7 +50,7 @@
 
 > 首次安装前已打开的标签页需要刷新一次；也可以直接右键菜单触发（会自动补注入）。
 
-## 使用
+## 使用（扩展）
 
 - **点图标**：弹窗自动扫描，列出结果 + 提取码
 - **右键图片**：只识别这一张
@@ -32,15 +61,19 @@
 
 ```
 web-qr-scanner/
+├── web-qr-scanner.user.js  篡改猴脚本（由 tools/build-userscript.mjs 生成，勿手改）
 ├── manifest.json        MV3 清单
 ├── background.js        Service Worker：跨域取图、截屏解码、右键菜单、快捷键
-├── content.js           页内注入：候选收集 + 解码 + Shadow DOM 浮窗面板
+├── content.js           页内注入：候选收集 + 解码 + Shadow DOM 浮窗面板（扩展 / 油猴共用）
+├── src/userscript-main.js  篡改猴入口层：悬浮球、菜单、快捷键、点选扫描
 ├── popup.html/css/js    工具栏弹窗
 ├── lib/jsQR.js          jsQR 1.4.0（本地内置，离线可用）
 ├── lib/qr-core.js       解码核心，content / popup / SW 三端共用
 ├── icons/               16/32/48/128 图标（脚本生成）
 ├── demo/index.html      演示页，可直接双击打开看效果
-└── tools/               开发脚本（图标生成、无头浏览器截图验证）
+├── test/boot.test.mjs   篡改猴脚本启动测试（jsdom）
+├── tools/build-userscript.mjs  打包单文件油猴脚本
+└── tools/               其它开发脚本（图标生成、无头浏览器截图验证）
 ```
 
 ## 关键技术点
@@ -71,12 +104,23 @@ web-qr-scanner/
 
 ## 已知限制
 
-- jsQR 一张图只返回**一个**二维码；一张图里多个码请配合「截屏识别」或逐图右键。
-- 跨域 SVG、`<video>` 画面、WebGL `<canvas>` 拿不到像素，请用「截屏识别」。
+- jsQR 一张图只返回**一个**二维码；一张图里多个码请逐图识别。
+- 跨域 SVG、`<video>` 画面、WebGL `<canvas>` 拿不到像素；扩展版可用「截屏识别」，**油猴版没有截屏能力**（需要扩展的 `captureVisibleTab`），只能靠点选图片或整页扫描。
 - `chrome://`、`edge://`、扩展商店等内置页面不允许注入脚本。
 - 整页扫描默认最多处理 80 张跨域图片，超大图库页面可调 `content.js` 里的 `MAX_REMOTE`。
+- 油猴版在 CSP 极严格（`style-src` 无 `unsafe-inline`）的站点上，面板样式可能被拦；可在篡改猴设置里开「CSP 绕过」。
 
 ## 开发自测
+
+篡改猴脚本是**生成产物**，改完 `content.js` / `src/userscript-main.js` 后要重新打包：
+
+```bash
+npm install            # 只装 jsdom，测试用
+npm run build          # 生成 web-qr-scanner.user.js（会自动 node --check）
+npm test               # jsdom 里跑启动测试：菜单、悬浮球、GM 通道、提取码
+```
+
+扩展相关的其它脚本：
 
 ```bash
 cd tools
