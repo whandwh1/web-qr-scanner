@@ -47,6 +47,21 @@
 
   const FAB_KEY = 'wbqr.visible';
   const POS_KEY = 'wbqr.pos';
+  const TAKEOVER_KEY = 'wbqr.takeover';
+
+  /* 记住「最近一次右键的那张图」，供篡改猴菜单命令使用 */
+  let lastCtx = null; // { url, at }
+  const CTX_TTL = 60000; // 一分钟内有效，避免扫到很久以前右键的图
+
+  function rememberContextImage(url) {
+    lastCtx = url ? { url, at: Date.now() } : null;
+  }
+
+  function takeContextImage() {
+    if (!lastCtx) return null;
+    if (Date.now() - lastCtx.at > CTX_TTL) return null;
+    return lastCtx.url;
+  }
 
   /* ---------------------------- 取图工具 ---------------------------- */
 
@@ -305,11 +320,41 @@
 
   /* ---------------------------- 菜单 / 快捷键 ---------------------------- */
 
+  /** 扫描「刚才右键的那张图」——篡改猴菜单命令的唯一可用通道 */
+  function scanContextImage() {
+    const url = takeContextImage();
+    if (!url) {
+      API.showPanel({
+        loading: false,
+        results: [],
+        stats: null,
+        error: '先右键一张图片，再点这个菜单项（超过 1 分钟要重新右键）。'
+      });
+      return;
+    }
+    scanOne(url);
+  }
+
+  function toggleTakeover() {
+    const next = !storeGet(TAKEOVER_KEY, false);
+    storeSet(TAKEOVER_KEY, next);
+    API.showPanel({
+      loading: false,
+      results: [],
+      stats: null,
+      error: next
+        ? '已开启：右键图片直接扫描（不再弹原生菜单）。再点一次可关闭。'
+        : '已关闭：右键图片恢复原生菜单，「Tampermonkey → 扫描此图片」仍可用。'
+    });
+  }
+
   function registerMenus() {
     if (typeof GM_registerMenuCommand !== 'function') return;
     const items = [
+      ['扫描此图片中的二维码（先右键图片）', () => scanContextImage()],
       ['扫描本页二维码（Alt+Shift+Q）', () => API.scanAndShow()],
       ['点选扫描单张图片', () => startPick()],
+      ['切换「右键图片直接扫描」（开 / 关）', () => toggleTakeover()],
       ['显示 / 隐藏悬浮按钮', () => toggleFab()]
     ];
     items.forEach(([label, fn]) => {
@@ -319,6 +364,24 @@
         /* 个别版本不支持，忽略 */
       }
     });
+  }
+
+  function bindContextMenu() {
+    document.addEventListener(
+      'contextmenu',
+      (e) => {
+        const url = imageUrlOf(e.target);
+        rememberContextImage(url);
+        if (!url) return;
+        // 接管模式：右键图片直接扫，压掉原生菜单
+        if (storeGet(TAKEOVER_KEY, false)) {
+          e.preventDefault();
+          e.stopPropagation();
+          scanOne(url);
+        }
+      },
+      true
+    );
   }
 
   function bindKeys() {
@@ -356,6 +419,7 @@
     applyFabVisibility();
     registerMenus();
     bindKeys();
+    bindContextMenu();
   }
 
   if (document.readyState === 'loading') {

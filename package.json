@@ -1,6 +1,6 @@
 {
   "name": "web-qr-scanner",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "网页二维码扫描器：Chrome MV3 扩展 + 自包含篡改猴脚本",

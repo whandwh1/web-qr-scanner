@@ -33,9 +33,10 @@ const PNG = Buffer.from(
   'base64'
 );
 
-w.GM_registerMenuCommand = (label) => menus.push(label);
-w.GM_getValue = (_k, dflt) => dflt;
-w.GM_setValue = () => {};
+const menuStore = new Map();
+w.GM_registerMenuCommand = (label, fn) => menus.push({ label, fn });
+w.GM_getValue = (k, dflt) => (menuStore.has(k) ? menuStore.get(k) : dflt);
+w.GM_setValue = (k, v) => menuStore.set(k, v);
 w.GM_xmlhttpRequest = (opts) => {
   fetches.push(opts.url);
   // 必须回调，否则 Promise 永远悬空
@@ -66,11 +67,34 @@ check('入口层已初始化', w.__WBQR_MAIN__, true);
 check('扫描接口已暴露', typeof (w.WBQR && w.WBQR.scan), 'function');
 check('解码核心已加载', typeof (w.QRCore && w.QRCore.decodeCanvas), 'function');
 check('jsQR 已内联', typeof w.jsQR, 'function');
-check('菜单注册了 3 项', menus.length, 3);
+check('菜单注册了 5 项', menus.length, 5);
 check('悬浮球已挂载', !!w.document.getElementById('__wbqr_fab__'), true);
 check('未被误判为扩展环境', typeof w.chrome, 'undefined');
 
 async function run() {
+  // ---- 右键图片 → Tampermonkey 菜单项 → 扫描 ----
+  const pic = w.document.getElementById('pic');
+  const fireCtx = () => {
+    const ev = new w.Event('contextmenu', { bubbles: true, cancelable: true });
+    pic.dispatchEvent(ev);
+    return ev;
+  };
+
+  const first = fireCtx();
+  check('默认右键不拦截原生菜单', first.defaultPrevented, false);
+
+  const scanCtxFn = (menus.find((m) => m.label.includes('扫描此图片')) || {}).fn;
+  check('存在「扫描此图片」菜单项', typeof scanCtxFn, 'function');
+  if (scanCtxFn) scanCtxFn();
+  await new Promise((r) => setTimeout(r, 20));
+  check('该菜单项能拉起结果面板', !!w.document.getElementById('__wbqr_host__'), true);
+
+  const takeoverFn = (menus.find((m) => m.label.includes('右键图片直接扫描')) || {}).fn;
+  check('存在「右键直接扫描」开关', typeof takeoverFn, 'function');
+  if (takeoverFn) takeoverFn();
+  const second = fireCtx();
+  check('开启接管后右键被拦截', second.defaultPrevented, true);
+
   let err = null;
   try {
     await w.WBQR.scan();
