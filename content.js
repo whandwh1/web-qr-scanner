@@ -14,8 +14,10 @@
   const MAX_REMOTE = 80;
   const MIN_SIDE = 60;
 
-  // 面板底部提示的快捷键：扩展里由 manifest 的 commands 注册，油猴里只能靠页面内监听
-  const HOTKEY_LABEL = HAS_EXT ? 'Ctrl+Shift+Q' : 'Alt+Shift+Q';
+  // 面板底部提示的快捷键：Chrome 由 manifest commands 注册 Ctrl+Shift+Q；
+  // Firefox 那个组合容易冲突，改用 Alt+Shift+Q；油猴也只能靠页面内监听 Alt+Shift+Q。
+  const IS_GECKO = typeof browser !== 'undefined' && !!browser.runtime && !!browser.runtime.id;
+  const HOTKEY_LABEL = HAS_EXT && !IS_GECKO ? 'Ctrl+Shift+Q' : 'Alt+Shift+Q';
   // 空结果提示：截屏识别是扩展专属能力，油猴版换一种引导
   const NO_RESULT_HINT = HAS_EXT
     ? '未发现二维码。若是跨域图片或跨域 iframe，请用「截屏识别」再试一次。'
